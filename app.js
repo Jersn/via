@@ -41,6 +41,18 @@
   const LOGO = (fill, extra = '') => svg(`<svg viewBox="0 0 296 104" role="img" aria-label="VIA" ${extra}><g fill="${fill}"><path d="M0 0h36l28 64L92 0h36L80 104H48z"/><path d="M134 0h28v104h-28z"/><path d="M168 104h36l28-64 28 64h36L248 0h-32z"/></g></svg>`);
   const line = d => svg(`<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" d="${d}"/></svg>`);
   const BACK = 'M15 4l-8 8 8 8', PLUS = 'M12 4v16M4 12h16', SEND = 'M12 20V5M5.500 11.500L12 5l6.500 6.500', WHO = 'M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4 21c0-4.500 3.500-6.500 8-6.500s8 2 8 6.500';
+  const ICON = {
+    home: 'M4 10.500L12 4l8 6.500V20h-5.500v-5.500h-5V20H4z', band: 'M5 6h14v14H5zM5 10.500h14M9 3.500V7M15 3.500V7',
+    songs: 'M9 17.500V5.500l10-2V15.500M9 17.500a2.500 2.500 0 1 1-5 0 2.500 2.500 0 0 1 5 0zM19 15.500a2.500 2.500 0 1 1-5 0 2.500 2.500 0 0 1 5 0z',
+    chat: 'M4 5h16v11.500h-9L6.500 20v-3.500H4z', wiki: 'M12 6.500C10 5 7 4.500 4 5v13.500c3-.5 6 0 8 1.500 2-1.500 5-2 8-1.500V5c-3-.5-6 0-8 1.500zM12 6.500V20',
+    board: 'M12 20.500c-5 0-7.500-3.500-7.500-8.500V4.500c5 1.500 10 1.500 15 0V12c0 5-2.500 8.500-7.500 8.500zM8 10h2.500M13.500 10H16M9.500 15c1.500 1 3.500 1 5 0',
+    bell: 'M6 17V11a6 6 0 0 1 12 0v6l1.500 1.500h-15zM10 21h4', who: WHO, next: 'M9 5l7 7-7 7', dots: 'M5 12h.01M12 12h.01M19 12h.01',
+    all: 'M9 11.500a3.500 3.500 0 1 0 0-7 3.500 3.500 0 0 0 0 7zM2.500 20c0-4 2.500-5.500 6.500-5.500s6.500 1.500 6.500 5.500M16 5a3.500 3.500 0 0 1 0 6.500M18 14.800c2.300.6 3.500 2.200 3.500 5.200',
+  };
+  const icon = k => line(ICON[k]);
+  const face = (name, all) => h('span', { class: 'av' + (all ? ' all' : ''), 'aria-hidden': 'true' }, all ? icon('all') : (name || '?').slice(0, 1));
+  // 목록 한 줄: 왼쪽 그림, 가운데 글, 오른쪽 덧붙임
+  const cellRow = (pic, title, sub, end, onclick, cls = '') => h('button', { class: 'item ' + cls, onclick }, pic, h('span', { class: 'tx' }, h('strong', {}, title), sub && h('small', {}, sub)), end ?? h('span', { class: 'go' }, icon('next')));
   const still = () => matchMedia('(prefers-reduced-motion:reduce)').matches;
 
   // ---------- 서버 ----------
@@ -142,7 +154,7 @@
     addEventListener('mouseup', stop);
     tip.addEventListener('click', () => { if (!moved) go(p > .5 ? 0 : 1); moved = false; });
     who.addEventListener('click', () => openPage({ type: 'members' }));
-    addEventListener('keydown', e => { if (e.key === 'Escape' && p > .5 && !splash && !document.querySelector('dialog')) go(0); });
+    addEventListener('keydown', e => { if (e.key === 'Escape' && p > .5 && !splash && !document.querySelector('dialog[open]')) go(0); });
     addEventListener('resize', measure);
     measure();
     const drawn = new Promise(ok => setTimeout(ok, still() ? 0 : 1500));
@@ -172,15 +184,21 @@
   })();
 
   // ---------- 한 겹 위 화면 (글, 글쓰기, 멤버) ----------
-  const trail = []; let pushed = false;
-  const openPage = pg => { trail.push(page); page = pg; try { history.pushState({ via: 1 }, ''); pushed = true; } catch { pushed = false; } render(); };
-  const closePage = () => { if (pushed) history.back(); else { page = trail.pop() || null; render(); } };
-  addEventListener('popstate', () => { document.querySelector('dialog')?.close(); if (page) { page = trail.pop() || null; pushed = trail.length > 0; if (me) render(); } });
+  const trail = []; let pushed = false, dir = '';
+  const ys = new Map();   // 뒤로 왔을 때 보던 자리로
+  try { history.scrollRestoration = 'manual'; } catch { /* 옛 브라우저 */ }
+  const openPage = pg => { ys.set(root.dataset.tab, scrollY); dir = 'push'; trail.push(page); page = pg; try { history.pushState({ via: 1 }, ''); pushed = true; } catch { pushed = false; } render(); };
+  const closePage = () => { if (pushed) history.back(); else { dir = 'pop'; page = trail.pop() || null; render(); } };
+  addEventListener('popstate', () => { document.querySelector('dialog[open]')?.close(); if (page) { dir = 'pop'; page = trail.pop() || null; pushed = trail.length > 0; if (me) render(); } });
 
   // ---------- 창 ----------
   const sheet = (title, ...body) => {
-    const d = h('dialog', { 'aria-label': title }, h('div', { style: 'display:grid;gap:16px' }, h('h2', {}, title), ...body));
-    d.addEventListener('close', () => d.remove());
+    const d = h('dialog', { 'aria-label': title }, h('div', { style: 'display:grid;gap:16px' }, h('div', { class: 'grab' }, h('h2', {}, title)), ...body));
+    d.addEventListener('close', () => setTimeout(() => d.remove(), still() ? 0 : 280));
+    const grab = d.querySelector('.grab'); let y0 = null, dy = 0;
+    grab.addEventListener('touchstart', e => { y0 = e.touches[0].clientY; dy = 0; d.style.transition = 'none'; }, { passive: true });
+    grab.addEventListener('touchmove', e => { if (y0 === null) return; e.preventDefault(); dy = Math.max(0, e.touches[0].clientY - y0); d.style.transform = `translateY(${dy}px)`; }, { passive: false });
+    ['touchend', 'touchcancel'].forEach(t => grab.addEventListener(t, () => { y0 = null; d.style.transition = d.style.transform = ''; if (dy > 90) d.close(); }));
     d.addEventListener('mousedown', e => { if (e.target === d) d.close(); });
     document.body.append(d); d.showModal();
     return d;
@@ -382,8 +400,7 @@
         h('div', { class: 'grow' }, h('small', {}, i ? '예정된 합주' : r.day === today() ? '오늘 합주' : '다음 합주'), h('strong', {}, `${nice(r.day)} ${span(r)}`), (r.place || r.note) && h('p', {}, [r.place, r.note].filter(Boolean).join(', '))),
         can('schedule') && h('div', { style: 'display:grid;gap:6px' }, h('button', { onclick: () => rehearsalForm(r) }, '수정'), h('button', { onclick: () => ask('합주를 취소할까요?', `${nice(r.day)} ${span(r)} 합주를 지워요.`, '합주 취소', () => call('delete_rehearsal', { p_id: r.id })) }, '취소')))))
         : [h('div', { class: 'panel' }, h('p', { class: 'dim' }, '아직 잡힌 합주가 없어요.'))]),
-      h('div', { class: 'row wrap' }, h('h1', { class: 'grow' }, `${day(days[0]).getMonth() + 1}월 ${day(days[0]).getDate()}일 주`),
-        h('button', { 'aria-label': '지난주', onclick: () => move(-1) }, '‹'), h('button', { onclick: () => move(null) }, '이번 주'), h('button', { 'aria-label': '다음 주', onclick: () => move(1) }, '›')),
+      h('div', { class: 'week' }, h('button', { 'aria-label': '지난주', onclick: () => move(-1) }, line(BACK)), h('div', {}, h('h2', {}, `${day(days[0]).getMonth() + 1}월 ${day(days[0]).getDate()}일 주`), S.week === monday(today()) ? h('small', {}, '이번 주') : h('button', { class: 'plain', onclick: () => move(null) }, '이번 주로')), h('button', { 'aria-label': '다음 주', onclick: () => move(1) }, icon('next'))),
       box];
   };
 
@@ -396,15 +413,15 @@
     const [songs, mem] = await Promise.all([call('list_songs'), call('list_members')]);
     const total = mem.filter(m => m.active).length, edit = can('songs');
     songs.sort((a, b) => b.picked - a.picked || b.votes - a.votes);
-    return [h('div', { class: 'row' }, h('div', { class: 'grow' }, h('h1', {}, '합주곡 투표'), h('small', {}, '하고 싶은 곡에 모두 투표하세요. 누가 골랐는지는 보이지 않아요.'))),
-      songs.length ? h('div', { class: 'list' }, songs.map(s => h('article', { class: 'song', 'data-id': s.id },
+    return [h('p', { class: 'hint' }, '하고 싶은 곡에 모두 투표하세요. 누가 골랐는지는 보이지 않아요.'),
+      songs.length ? h('div', { class: 'cards' }, songs.map(s => h('article', { class: 'song', 'data-id': s.id },
         h('div', {}, h('h3', {}, s.picked && h('span', { class: 'tag' }, '확정'), s.title), h('p', { class: 'dim' }, s.artist), s.note && h('small', {}, s.note),
           /^https?:\/\//i.test(s.link) && h('div', {}, h('a', { href: s.link, target: '_blank', rel: 'noopener noreferrer' }, '들어 보기'))),
         h('button', { class: 'vote', disabled: !me.active, 'aria-pressed': String(s.mine), 'aria-label': `${s.title}, ${s.votes}표, ${s.mine ? '투표 취소' : '투표하기'}`, onclick: e => act(e.currentTarget, async () => { await call('vote_song', { p_id: s.id, p_on: !s.mine }); await render(); }) }, h('b', {}, String(s.votes)), s.mine ? '투표함' : '투표'),
         h('div', { class: 'bar' }, h('i', { style: `width:${total ? Math.min(100, 100 * s.votes / total) : 0}%` })),
         edit && h('div', { class: 'row tools' }, h('button', { class: 'plain', onclick: e => act(e.target, async () => { await call('pick_song', { p_id: s.id, p_on: !s.picked }); await render(); }) }, s.picked ? '확정 풀기' : '확정'),
           h('button', { class: 'plain', onclick: () => songForm(s) }, '수정'), h('button', { class: 'plain', onclick: () => ask('곡을 지울까요?', `"${s.title}"과 받은 표가 함께 사라져요.`, '지우기', () => call('delete_song', { p_id: s.id })) }, '삭제')))))
-        : h('p', { class: 'empty' }, edit ? '아래 + 를 눌러 첫 후보 곡을 추가해 보세요.' : '아직 후보 곡이 없어요.')];
+        : h('p', { class: 'empty' }, edit ? '위의 + 를 눌러 첫 후보 곡을 추가해 보세요.' : '아직 후보 곡이 없어요.')];
   };
 
   // ---------- 익명방 ----------
@@ -420,31 +437,31 @@
     show(); return b;
   }));
   const postPage = async p => {
-    const list = h('div', { class: 'list' }), inp = h('input', { maxlength: '500', required: true, 'aria-label': '댓글', placeholder: '익명으로 댓글 쓰기', autocomplete: 'off' });
+    const list = h('div', { class: 'list flat' }), inp = h('input', { maxlength: '500', required: true, 'aria-label': '댓글', placeholder: '익명으로 댓글 쓰기', autocomplete: 'off' });
     const load = async () => {
       const cs = await call('list_comments', { p_post: p.id });
       list.replaceChildren(...cs.map(c => h('div', { class: 'cm' }, h('div', { class: 'row' }, h('small', { class: 'grow' }, `${c.n === 0 ? '글쓴이' : c.n ? '익명 ' + c.n : '떠난 멤버'}, ${ago(c.at)}`),
         (c.mine || can('board')) && h('button', { class: 'plain', onclick: e => act(e.target, async () => { await call('delete_comment', { p_id: c.id }); await load(); }) }, '삭제')), h('p', {}, c.body))));
     };
     await load();
-    return { body: [h('div', { class: 'post row', style: 'align-items:start' }, h('div', { class: 'grow' }, h('small', {}, `익명, ${ago(p.at)}`), h('p', { style: 'font-size:20px;font-weight:700;margin-top:6px' }, p.body)),
+    return { title: '익명방', body: [h('div', { class: 'post row', style: 'align-items:start' }, h('div', { class: 'grow' }, h('small', {}, `익명, ${ago(p.at)}`), h('p', { style: 'font-size:18px;font-weight:600;margin-top:6px' }, p.body)),
       (p.mine || can('board')) && h('button', { class: 'plain', onclick: () => ask('글을 지울까요?', '댓글도 함께 사라져요.', '지우기', async () => { await call('delete_post', { p_id: p.id }); closePage(); }) }, '삭제')), reactBar(p),
-      h('div', { style: 'border-top:var(--rule)' }, list)],
+      list],
       bar: h('form', { class: 'compose', onsubmit: e => { e.preventDefault(); if (inp.value.trim()) act(e.target.querySelector('button'), async () => { await call('add_comment', { p_post: p.id, p_body: inp.value }); inp.value = ''; await load(); scrollTo({ top: document.body.scrollHeight, behavior: still() ? 'auto' : 'smooth' }); }); } }, inp, h('button', { 'aria-label': '댓글 올리기' }, line(SEND))) };
   };
   const writePage = () => {
     const ta = h('textarea', { maxlength: '2000', required: true, 'aria-label': '새 글', placeholder: '하고 싶은 말을 적어 보세요', style: 'min-height:42dvh', value: draft, oninput: e => draft = e.target.value });
-    return { body: [h('div', {}, h('h1', {}, '익명으로 쓰기'), h('small', {}, '앱에서는 대표와 관리자에게도 글쓴이가 보이지 않아요.')),
-      h('form', { onsubmit: e => { e.preventDefault(); if (ta.value.trim()) act(e.target.querySelector('button'), async () => { await call('add_post', { p_body: ta.value }); draft = ''; tab = 'board'; closePage(); }); } }, ta, h('button', { class: 'main' }, '올리기'))] };
+    return { title: '익명으로 쓰기', action: h('button', { class: 'do', form: 'write' }, '올리기'), body: [h('p', { class: 'hint' }, '앱에서는 대표와 관리자에게도 글쓴이가 보이지 않아요.'),
+      h('form', { id: 'write', onsubmit: e => { e.preventDefault(); if (ta.value.trim()) act(e.submitter, async () => { await call('add_post', { p_body: ta.value }); draft = ''; tab = 'board'; closePage(); }); } }, ta)] };
   };
   const boardView = async () => {
     const list = h('div', { class: 'list' });
-    const item = p => h('article', { class: 'post' }, h('button', { class: 'open', onclick: () => openPage({ type: 'post', p }) }, h('p', {}, p.body), h('small', {}, `${ago(p.at)}, 댓글 ${p.comments}${p.mine ? ', 내 글' : ''}`, p.reacts.some(Boolean) && h('span', { class: 'got' }, MOODS.map(([e], k) => p.reacts[k] > 0 && `${e} ${p.reacts[k]}  `)))));
+    const item = p => h('article', { class: 'post' }, h('button', { class: 'open', onclick: () => openPage({ type: 'post', p }) }, h('p', { class: 'clamp' }, p.body), h('small', {}, `${ago(p.at)}, 댓글 ${p.comments}${p.mine ? ', 내 글' : ''}`, p.reacts.some(Boolean) && h('span', { class: 'got' }, MOODS.map(([e], k) => p.reacts[k] > 0 && `${e} ${p.reacts[k]}  `)))));
     const more = h('button', { hidden: true, onclick: () => act(more, () => load(last)) }, '더 보기');
     let last = null;
     const load = async before => { const ps = await call('list_posts', { p_before: before }); list.append(...ps.map(item)); last = ps.at(-1)?.at; more.hidden = ps.length < 20; return ps; };
     const first = await load(null);
-    return [h('div', {}, h('h1', {}, '익명방'), h('small', {}, '앱에서는 대표와 관리자에게도 글쓴이가 보이지 않아요.')),
+    return [h('p', { class: 'hint' }, '앱에서는 대표와 관리자에게도 글쓴이가 보이지 않아요.'),
       first.length ? list : h('p', { class: 'empty' }, '첫 글을 남겨 보세요.'), more];
   };
 
@@ -453,13 +470,13 @@
   const badge = n => n > 0 && h('span', { class: 'badge' }, n > 99 ? '99+' : String(n));
   const chatsView = async () => {
     const cs = await call('chat_list');
-    return [h('div', {}, h('h1', {}, '채팅'), h('small', {}, '1:1 채팅은 두 사람에게만 보여요. 새 상대는 아래 +를 눌러 고르세요.')),
-      h('div', { style: 'border-top:var(--rule)' }, cs.map(c => h('button', { class: 'item', onclick: () => openPage({ type: 'chat', peer: c.peer, name: c.name, gen: c.gen }) },
-        h('small', { style: 'display:flex;gap:8px' }, h('span', { class: 'grow', style: 'flex:1' }, chatTitle(c)), c.at && ago(c.at), badge(c.unread)), h('strong', {}, c.body || '첫 인사를 건네 보세요'))))];
+    return [h('div', { class: 'list' }, cs.map(c => cellRow(face(c.name, !c.peer), chatTitle(c), c.body || '첫 인사를 건네 보세요',
+      h('span', { class: 'end-col' }, c.at && h('time', {}, ago(c.at)), badge(c.unread)), () => openPage({ type: 'chat', peer: c.peer, name: c.name, gen: c.gen })))),
+      h('p', { class: 'hint' }, '1:1 채팅은 두 사람에게만 보여요. 새 상대는 위의 + 를 눌러 고르세요.')];
   };
   const pickPeer = async () => {
     const ms = (await call('list_members')).filter(m => m.status === 'approved' && m.id !== me.id);
-    const d = sheet('누구와 채팅할까요?', ms.length ? h('div', { class: 'list' }, ms.map(m => h('button', { class: 'item', onclick: () => { d.close(); openPage({ type: 'chat', peer: m.id, name: m.name, gen: m.gen }); } }, h('strong', {}, m.name), h('small', {}, `${m.gen}기 / ${m.part}`))))
+    const d = sheet('누구와 채팅할까요?', ms.length ? h('div', { class: 'list' }, ms.map(m => cellRow(face(m.name), m.name, `${m.gen}기 / ${m.part}`, null, () => { d.close(); openPage({ type: 'chat', peer: m.id, name: m.name, gen: m.gen }); })))
       : h('p', { class: 'dim' }, '아직 다른 멤버가 없어요.'), h('div', { class: 'end' }, h('button', { class: 'plain', onclick: () => d.close() }, '닫기')));
   };
   const chatPage = async pg => {
@@ -501,7 +518,7 @@
       if (!document.hidden && !busy) { busy = true; try { await sync(); } catch { /* 다음 차례에 다시 */ } busy = false; }
       tick();
     }, demo ? 600 : 3000);
-    return { body: [h('div', { class: 'row', style: 'border-bottom:var(--rule);padding-bottom:12px' }, h('h1', { class: 'grow' }, chatTitle(pg))), h('div', { style: 'text-align:center' }, older), box],
+    return { title: chatTitle(pg), body: [h('div', { style: 'text-align:center' }, older), box],
       after: () => { scrollTo(0, document.body.scrollHeight); tick(); },
       bar: h('form', { class: 'compose', onsubmit: e => { e.preventDefault(); const v = inp.value.trim(); if (v) act(e.target.querySelector('button'), async () => { await call('chat_send', { p_peer: pg.peer, p_body: v }); inp.value = pg.draft = ''; await sync(); end(); inp.focus(); }); } }, inp, h('button', { 'aria-label': '보내기' }, line(SEND))) };
   };
@@ -568,20 +585,19 @@
     const d = sheet('새 문서', f); };
   const wikiView = async () => {
     const all = await call('wiki_list'), front = all.find(d => d.title === '비아');
-    const row = (t, sub, extra) => h('button', { class: 'item', onclick: () => openPage({ type: 'doc', title: t }) }, h('strong', {}, t), h('small', {}, sub, extra));
-    const list = h('div'), head = h('h2', { style: 'border-bottom:var(--rule);padding-bottom:8px' });
+    const row = (t, sub) => cellRow(null, t, sub, null, () => openPage({ type: 'doc', title: t }));
+    const list = h('div', { class: 'list' }), head = h('h2', { class: 'cap' });
     const recent = () => { head.textContent = '최근 바뀐 문서'; list.replaceChildren(...(all.length ? all.slice(0, 30).map(d => row(d.title, `${ago(d.at)}, ${d.name || '떠난 멤버'}`)) : [h('p', { class: 'empty' }, '아직 문서가 없어요. 대문부터 만들어 보세요.')])); };
     let n = 0, wait;
-    const q = h('input', { type: 'search', id: 'wiki-q', 'aria-label': '위키 검색', placeholder: '문서 검색', autocomplete: 'off', oninput: () => { clearTimeout(wait); wait = setTimeout(find, 250); } });
+    const q = h('input', { type: 'search', id: 'wiki-q', 'aria-label': '위키 검색', placeholder: `문서 ${all.length}개에서 검색`, autocomplete: 'off', oninput: () => { clearTimeout(wait); wait = setTimeout(find, 250); } });
     const find = () => act(null, async () => {
       const t = ++n, v = q.value.trim(); if (!v) return recent();
       const got = await call('wiki_search', { p_q: v }); if (t !== n) return;
       head.textContent = `검색 결과 ${got.length}개`;
-      list.replaceChildren(...got.map(d => row(d.title, d.bit.replace(/\s+/g, ' '))), !got.some(d => d.title === v) && h('button', { class: 'item', onclick: () => newDoc(v) }, h('strong', {}, `"${v}" 문서 만들기`)) || '');
+      list.replaceChildren(...got.map(d => row(d.title, d.bit.replace(/\s+/g, ' '))), !got.some(d => d.title === v) && cellRow(null, `"${v}" 문서 만들기`, '', null, () => newDoc(v)) || '');
     });
     recent();
-    return [h('div', {}, h('h1', {}, '비아위키'), h('small', {}, `멤버 누구나 고칠 수 있는 문서 ${all.length}개`)),
-      h('form', { onsubmit: e => { e.preventDefault(); const v = q.value.trim(); if (all.some(d => d.title === v)) openPage({ type: 'doc', title: v }); else find(); } }, q),
+    return [      h('form', { onsubmit: e => { e.preventDefault(); const v = q.value.trim(); if (all.some(d => d.title === v)) openPage({ type: 'doc', title: v }); else find(); } }, q),
       h('div', { class: 'two' }, h('button', { class: 'main', onclick: () => openPage({ type: 'doc', title: '비아' }) }, front ? '대문' : '대문 만들기'), h('button', { disabled: !all.length, onclick: () => openPage({ type: 'doc', title: all[Math.floor(Math.random() * all.length)].title }) }, '아무 문서나')),
       h('section', {}, head, list)];
   };
@@ -595,8 +611,8 @@
       h('div', { class: 'row' }, h('span', { class: 'grow' }, '이름 바꾸기', h('small', { style: 'display:block' }, '다른 문서의 링크는 직접 고쳐야 해요.')), h('button', { onclick: () => { d.close(); formSheet('이름 바꾸기', [field('새 이름', 'title', pg.title, { required: true, maxlength: '60', pattern: '[^\\[\\]\\|]*\\S[^\\[\\]\\|]*' })], async v => { const t = v.title.trim(); if (t !== pg.title) { await call('wiki_rename', { p_title: pg.title, p_new: t }); pg.title = t; } }); } }, '바꾸기')),
       h('div', { class: 'row' }, h('span', { class: 'grow' }, '문서 삭제', h('small', { style: 'display:block' }, '역사까지 모두 사라져요.')), h('button', { onclick: () => { d.close(); ask('문서를 지울까요?', `"${pg.title}" 문서와 고친 기록이 모두 사라지고 되돌릴 수 없어요.`, '지우기', async () => { await call('wiki_delete', { p_title: pg.title }); closePage(); }); } }, '삭제'))),
       h('div', { class: 'end' }, h('button', { class: 'plain', onclick: () => d.close() }, '닫기'))); };
-    if (!doc) return [h('h1', {}, pg.title), !cat && h('p', { class: 'dim' }, '아직 없는 문서예요. 아는 내용이 있다면 첫 줄을 써 주세요.'), back, h('button', { class: 'main', onclick: edit }, cat ? '분류 설명 쓰기' : '이 문서 만들기')];
-    return [h('div', {}, h('h1', {}, pg.title), h('small', {}, `${old ? '이 판을 쓴 때' : '마지막으로 고친 때'} ${stamp(doc.at)}, ${doc.name || '떠난 멤버'}`)),
+    if (!doc) return [h('h2', { class: 'big' }, pg.title), !cat && h('p', { class: 'dim' }, '아직 없는 문서예요. 아는 내용이 있다면 첫 줄을 써 주세요.'), back, h('button', { class: 'main', onclick: edit }, cat ? '분류 설명 쓰기' : '이 문서 만들기')];
+    return [h('div', {}, h('h2', { class: 'big' }, pg.title), h('small', {}, `${old ? '이 판을 쓴 때' : '마지막으로 고친 때'} ${stamp(doc.at)}, ${doc.name || '떠난 멤버'}`)),
       h('div', { class: 'acts' }, old ? h('button', { onclick: closePage }, '역사로') : [h('button', { onclick: edit }, doc.locked && !can('board') ? '편집 (잠김)' : '편집'), h('button', { onclick: () => openPage({ type: 'history', title: pg.title }) }, '역사'), can('board') && h('button', { onclick: manage }, '관리')]),
       old && h('p', { class: 'warn' }, `r${doc.rev} 옛 판이에요. 지금 판은 r${doc.last}예요.`), ...wikiBody(doc.body, have), back];
   };
@@ -604,7 +620,7 @@
   const editPage = async pg => {
     let d = drafts.get(pg.title);
     const [{ doc }, all] = await Promise.all([call('wiki_read', { p_title: pg.title, p_rev: null }), call('wiki_list')]);
-    if (doc?.locked && !can('board')) return [h('h1', {}, pg.title), h('p', { class: 'dim' }, '잠긴 문서라 관리자만 고칠 수 있어요.')];
+    if (doc?.locked && !can('board')) return [h('h2', { class: 'big' }, pg.title), h('p', { class: 'dim' }, '잠긴 문서라 관리자만 고칠 수 있어요.')];
     if (d && !pg.seen) toast('쓰던 내용을 불러왔어요.');
     pg.seen = true; d ||= { body: doc?.body || '', base: doc?.rev || 0, note: '' };
     const keep = () => drafts.set(pg.title, d);
@@ -613,8 +629,8 @@
     const wrap = (a, b, hint) => { const { selectionStart: x, selectionEnd: y } = ta, mid = ta.value.slice(x, y) || hint; ta.setRangeText(a + mid + b, x, y); ta.focus(); ta.setSelectionRange(x + a.length, x + a.length + mid.length); d.body = ta.value; keep(); };
     const tools = h('div', { class: 'tools scroll' }, [['문단', '\n== ', ' ==\n', '문단 이름'], ['굵게', "'''", "'''", '굵은 글씨'], ['링크', '[[', ']]', '문서 이름'], ['목록', '\n * ', '', '항목'], ['표', '\n|| ', ' || 칸 ||\n|| 칸 || 칸 ||\n', '칸'], ['각주', '[* ', ']', '설명'], ['취소선', '~~', '~~', '지운 말'], ['분류', '[[분류:', ']]', '이름']].map(([l, ...w]) => h('button', { type: 'button', onclick: () => wrap(...w) }, l)));
     const seg = h('div', { class: 'seg' }, ['쓰기', '미리보기'].map((l, i) => h('button', { type: 'button', 'aria-pressed': String(!i), onclick: () => { [...seg.children].forEach((b, j) => b.setAttribute('aria-pressed', String(i === j))); ta.hidden = tools.hidden = !!i; view.hidden = !i; if (i) view.replaceChildren(...wikiBody(ta.value, new Set(all.map(x => x.title)))); } }, l)));
-    const f = h('form', { onsubmit: async e => {
-      e.preventDefault(); const btn = f.querySelector('.main'); btn.disabled = true;
+    const f = h('form', { id: 'edit', onsubmit: async e => {
+      e.preventDefault(); const btn = e.submitter || root.querySelector('.do'); btn.disabled = true;
       try {
         await call('wiki_save', { p_title: pg.title, p_body: ta.value, p_summary: d.note, p_base: d.base });
         drafts.delete(pg.title); toast('저장했어요.'); closePage();
@@ -626,14 +642,14 @@
           clash.replaceChildren(h('p', { class: 'warn' }, `${now.name || '다른 멤버'} 님이 먼저 고쳤어요. 아래 최신 내용에서 필요한 부분을 내 글에 옮긴 뒤 다시 저장하세요. 그대로 저장하면 내 글이 최신 판이 돼요.`), h('textarea', { readonly: true, 'aria-label': '최신 내용', value: now.body }));
         });
       }
-    } }, seg, tools, ta, view, clash, field('고친 내용 한 줄 요약 (선택)', 'note', d.note, { maxlength: '100', oninput: e => { d.note = e.target.value; keep(); } }), h('button', { class: 'main' }, '저장'),
+    } }, seg, tools, ta, view, clash, field('고친 내용 한 줄 요약 (선택)', 'note', d.note, { maxlength: '100', oninput: e => { d.note = e.target.value; keep(); } }),
       h('details', {}, h('summary', {}, '문법 도움말'), h('div', { class: 'help' }, HELP.map(([a, b]) => [h('code', {}, a), h('span', {}, b)]))));
-    return [h('div', {}, h('h1', {}, pg.title), h('small', {}, `${doc ? '고치는 중' : '새 문서'}. 누가 고쳤는지 역사에 이름이 남아요.`)), f];
+    return { title: doc ? '문서 편집' : '새 문서', action: h('button', { class: 'do', form: 'edit' }, '저장'), body: [h('div', {}, h('h2', { class: 'big' }, pg.title), h('small', {}, '누가 고쳤는지 역사에 이름이 남아요.')), f] };
   };
   const historyPage = async pg => {
     const [hs, { doc }] = await Promise.all([call('wiki_history', { p_title: pg.title }), call('wiki_read', { p_title: pg.title, p_rev: null })]);
     const may = doc && (!doc.locked || can('board'));
-    return [h('div', {}, h('h1', {}, `${pg.title} 역사`), h('small', {}, '언제든 옛 판으로 되돌릴 수 있어요.')),
+    return [h('div', {}, h('h2', { class: 'big' }, `${pg.title} 역사`), h('small', {}, '언제든 옛 판으로 되돌릴 수 있어요.')),
       h('div', { class: 'list' }, hs.map((v, i) => h('div', { class: 'row' }, h('div', { class: 'grow' }, h('strong', {}, `r${v.rev} `), h('span', { style: `color:${v.diff < 0 ? 'var(--pink)' : 'var(--dim)'}` }, `(${v.diff > 0 ? '+' : ''}${v.diff})`), h('small', { style: 'display:block' }, `${stamp(v.at)}, ${v.name || '떠난 멤버'}`), v.summary && h('p', {}, v.summary)),
         i > 0 && h('button', { class: 'plain', onclick: () => openPage({ type: 'doc', title: pg.title, rev: v.rev }) }, '보기'),
         i > 0 && may && h('button', { onclick: () => ask('이 판으로 되돌릴까요?', `지금 내용은 역사에 남고, r${v.rev} 내용이 새 판으로 저장돼요.`, '되돌리기', async () => { const o = (await call('wiki_read', { p_title: pg.title, p_rev: v.rev })).doc; await call('wiki_save', { p_title: pg.title, p_body: o.body, p_summary: `r${v.rev}로 되돌림`, p_base: doc.rev }); }) }, '되돌리기'))))];
@@ -667,11 +683,11 @@
     const f = h('form', { onchange: () => act(null, () => push.save(s, new FormData(f).getAll('k'))) },
       KINDS.filter(([k]) => k !== 'join' || can('members')).filter(([k]) => k !== 'band' || sees()).map(([k, l, t]) => h('label', { class: 'check' }, h('input', { type: 'checkbox', name: 'k', value: k, checked: kinds.includes(k) }), h('span', {}, l, h('small', {}, t)))),
       KINDS.filter(([k]) => (k === 'join' && !can('members')) || (k === 'band' && !sees())).filter(([k]) => kinds.includes(k)).map(([k]) => h('input', { type: 'hidden', name: 'k', value: k })));
-    return box(f, h('button', { class: 'plain', onclick: async e => { if (await act(e.currentTarget, push.off)) { toast('이 기기에서 알림을 껐어요.'); render(); } } }, '이 기기에서 알림 끄기'));
+    return box(f, h('button', { onclick: async e => { if (await act(e.currentTarget, push.off)) { toast('이 기기에서 알림을 껐어요.'); render(); } } }, '이 기기에서 알림 끄기'));
   };
   // 알림을 눌러 들어왔을 때 그 화면으로
   const goTo = g => {
-    if (!g || me?.status !== 'approved' || document.querySelector('dialog') || (g.tab === 'band' && !sees())) return;
+    if (!g || me?.status !== 'approved' || document.querySelector('dialog[open]') || (g.tab === 'band' && !sees())) return;
     if (g.tab) { page = null; trail.length = 0; tab = g.tab; render(); }
     else if (g.type === 'members' || (g.type === 'chat' && !(page?.type === 'chat' && page.peer === g.peer))) openPage(g);
   };
@@ -702,48 +718,49 @@
     const genForm = m => formSheet(`${m.name} 님 기수`, [genField(m.gen, maxGen())], v => call('set_gen', { p_id: m.id, p_gen: +v.gen }), async () => { await act(null, refreshMe); render(); });
     const genBtn = m => can('members') && (!m.is_owner || m.id === me.id) && h('button', { class: 'plain', onclick: () => genForm(m) }, '기수 수정');
     const wait = pick('pending'), no = pick('rejected'), alarm = await pushPanel().catch(() => null);
-    return [wait.length > 0 && h('section', { class: 'panel' }, h('h2', {}, `가입 신청 ${wait.length}명`), h('div', { class: 'list' }, wait.map(m => h('div', { style: 'display:grid;gap:10px' }, h('div', {}, h('h3', {}, m.name), h('small', {}, [`${m.gen}기`, m.part].filter(Boolean).join(' / ')), m.message && h('p', {}, m.message)), h('div', { class: 'row' },  h('button', { class: 'main grow', onclick: review(m, true) }, '승인'), h('button', { onclick: review(m, false) }, '거절'), genBtn(m)))))),
+    const myForm = m => formSheet('내 정보', [field('이름', 'name', m.name, { required: true, maxlength: '20', pattern: '.*\\S.*' }), partField(m.part)], (v, f) => call('update_profile', { p_name: v.name, p_part: partOf(f) }), async () => { await act(null, refreshMe); render(); });
+    const row = m => {
+      const mine = m.id === me.id, info = [`${m.gen}기${m.active ? ' 활동' : ''}`, m.part, m.is_owner ? '대표' : m.title ? '관리 권한 전체' : PERMS.filter(([k]) => m.perms.includes(k)).map(x => x[1]).join(', ')].filter(Boolean).join(' / ');
+      // 할 수 있는 일이 하나면 바로, 여럿이면 아래에서 메뉴가 올라옵니다.
+      const acts = [mine ? ['내 정보 수정', () => myForm(m)] : ['채팅하기', () => openPage({ type: 'chat', peer: m.id, name: m.name, gen: m.gen })],
+        me.is_owner && [mine ? '내 등급' : '등급과 권한', () => permSheet(m)], can('members') && (!m.is_owner || mine) && ['기수 수정', () => genForm(m)]].filter(Boolean);
+      const open = () => { if (acts.length === 1) return acts[0][1](); const d = sheet(m.name, h('p', { class: 'dim' }, info), h('div', { class: 'list' }, acts.map(([l, fn]) => cellRow(null, l, '', null, () => { d.close(); fn(); })))); };
+      return h('button', { class: 'item member', onclick: open }, face(m.name), h('span', { class: 'tx' }, h('strong', {}, m.name, m.title && h('span', { class: 'tag' }, m.title), mine && h('small', {}, ' 나')), h('small', {}, info)), h('span', { class: 'go' }, icon(acts.length === 1 ? (mine ? 'next' : 'chat') : 'dots')));
+    };
+    return [wait.length > 0 && h('section', {}, h('h2', { class: 'cap' }, `가입 신청 ${wait.length}명`), h('div', { class: 'cards' }, wait.map(m => h('div', { style: 'display:grid;gap:12px' }, h('div', { class: 'row' }, face(m.name), h('div', { class: 'grow' }, h('h3', {}, m.name), h('small', {}, [`${m.gen}기`, m.part].filter(Boolean).join(' / ')))), m.message && h('p', {}, m.message), h('div', { class: 'row' }, h('button', { class: 'main grow', onclick: review(m, true) }, '승인'), h('button', { onclick: review(m, false) }, '거절'), genBtn(m)))))),
       alarm,
-      h('div', {}, h('h1', {}, `멤버 ${pick('approved').length}명`), h('small', {}, `지금 활동 기수는 ${me.newest - 1}기와 ${me.newest}기예요. 합주와 곡 투표는 활동 기수만 볼 수 있어요.`),
-        me.is_owner && h('label', { style: 'margin-top:12px' }, '기수가 바뀌는 날', h('select', { id: 'turn-month', onchange: e => act(e.target, async () => { await call('set_turn_month', { p_month: +e.target.value }); await refreshMe(); await render(); toast('기수가 바뀌는 날을 바꿨어요.'); }) }, Array.from({ length: 12 }, (_, i) => h('option', { value: String(i + 1), selected: me.turn_month === i + 1 }, `해마다 ${i + 1}월 1일`))))),
-      h('div', { class: 'list' }, pick('approved').map(m => h('div', { class: 'row member' }, h('div', { class: 'grow' }, h('h3', {}, m.name, m.title && h('span', { class: 'tag', style: 'margin:0 0 0 8px' }, m.title), m.id === me.id && h('small', {}, ' 나')), h('small', {}, [`${m.gen}기${m.active ? ' 활동' : ''}`, m.part, m.is_owner ? '대표' : m.title ? '관리 권한 전체' : PERMS.filter(([k]) => m.perms.includes(k)).map(x => x[1]).join(', ')].filter(Boolean).join(' / '))),
-        genBtn(m), m.id !== me.id && h('button', { onclick: () => openPage({ type: 'chat', peer: m.id, name: m.name, gen: m.gen }) }, '채팅'),
-        me.is_owner && h('button', { onclick: () => permSheet(m) }, '등급'),
-        m.id === me.id && h('button', { onclick: () => formSheet('내 정보', [field('이름', 'name', m.name, { required: true, maxlength: '20', pattern: '.*\\S.*' }), partField(m.part)], (v, f) => call('update_profile', { p_name: v.name, p_part: partOf(f) }), async () => { await act(null, refreshMe); render(); }) }, '수정')))),
+      h('section', {}, h('h2', { class: 'cap' }, `멤버 ${pick('approved').length}명`), h('div', { class: 'list' }, pick('approved').map(row)),
+        h('p', { class: 'hint' }, `지금 활동 기수는 ${me.newest - 1}기와 ${me.newest}기예요. 합주와 곡 투표는 활동 기수만 볼 수 있어요.`)),
+      me.is_owner && h('section', {}, h('h2', { class: 'cap' }, '설정'), h('label', { class: 'panel' }, '기수가 바뀌는 날', h('select', { id: 'turn-month', onchange: e => act(e.target, async () => { await call('set_turn_month', { p_month: +e.target.value }); await refreshMe(); await render(); toast('기수가 바뀌는 날을 바꿨어요.'); }) }, Array.from({ length: 12 }, (_, i) => h('option', { value: String(i + 1), selected: me.turn_month === i + 1 }, `해마다 ${i + 1}월 1일`))))),
       no.length > 0 && h('details', {}, h('summary', { class: 'dim' }, `거절하거나 내보낸 계정 ${no.length}`), h('div', { class: 'list' }, no.map(m => h('div', { class: 'row' }, h('span', { class: 'grow' }, `${m.name}, ${m.gen}기`), h('button', { onclick: review(m, true) }, '승인'))))),
-      h('div', { class: 'foot' }, h('button', { onclick: logout }, '로그아웃'))];
+      h('button', { onclick: logout }, '로그아웃')];
   };
 
   // ---------- 틀 ----------
+  // 홈에는 가장 가까운 합주 하나만 크게 보여 줍니다. 합주를 못 보는 기수에게는 최근 채팅 하나를 보여 줍니다.
   const homeView = async () => {
-    const ok = sees(), none = Promise.resolve([]);
-    const [docs, posts, mem, chats, up, songs, wk] = await Promise.all([call('wiki_list'), call('list_posts', { p_before: null }), call('list_members'), call('chat_list'),
-      ok ? call('upcoming', { p_from: today() }) : none, ok ? call('list_songs') : none, ok ? call('get_week', { p_start: plus(monday(today()), 7) }) : none]);
-    const people = mem.filter(m => m.active), top = songs.filter(s => !s.picked).sort((a, b) => b.votes - a.votes)[0], picked = songs.filter(s => s.picked);
-    const talk = chats.filter(c => c.unread).sort((a, b) => b.at.localeCompare(a.at))[0] || chats[0];
-    const go = (k, fn) => () => { fn?.(); tab = k; render(); };
-    const item = (label, text, onclick, hot) => h('button', { class: 'item' + (hot ? ' hot' : ''), onclick }, h('small', {}, label), h('strong', {}, text));
-    const filled = !me.active || wk.cells.some(c => c.m === me.id);
+    const ok = sees();
+    const [mem, up, songs, chats] = await Promise.all([call('list_members'), ok ? call('upcoming', { p_from: today() }) : [], ok ? call('list_songs') : [], ok ? [] : call('chat_list')]);
+    const people = mem.filter(m => m.active), picked = songs.filter(s => s.picked), r = up[0];
     const partsOf = p => (p.part || '세션 미정').split(', ');
     const parts = [...new Set(people.flatMap(partsOf))].sort((a, b) => (PARTS.indexOf(a) + 1 || 99) - (PARTS.indexOf(b) + 1 || 99));
     const sec = (title, rows, none) => h('section', {}, h('h2', {}, title), rows.length ? rows.map(([a, b]) => h('div', { class: 'row' }, h('strong', {}, a), h('span', {}, b))) : h('span', {}, none));
+    const one = (label, big, sub, note, onclick) => h('button', { class: 'one', onclick }, h('small', {}, label), h('strong', { class: /^\d+월/.test(big) && sub ? '' : 'long' }, big), sub && h('span', {}, sub), note && h('small', {}, note));
+    const left = r && Math.round((day(r.day) - day(today())) / 864e5), talk = [...chats].sort((a, b) => (b.at || '').localeCompare(a.at || ''))[0];
     return { news: [ok && sec('다가오는 합주', up.map(r => [`${nice(r.day)} ${span(r)}`, r.place]), '아직 잡힌 합주가 없어요.'),
       ok && sec('확정한 곡', picked.map(s => [s.title, s.artist]), '아직 확정한 곡이 없어요.'),
-      sec(`활동 기수 ${me.newest - 1}기, ${me.newest}기`, parts.map(k => [k, people.filter(p => partsOf(p).includes(k))  .map(p => p.name).join(', ')]), '아직 활동 기수 멤버가 없어요.')].filter(Boolean),
-    body: [push.ok && Notification.permission === 'default' && item('알림', '새 채팅과 소식을 휴대폰으로 받아 보세요', () => openPage({ type: 'members' })),
-      me.pending > 0 && item('가입 신청', `${me.pending}명이 승인을 기다려요`, () => openPage({ type: 'members' }), true),
-      ok && item(up[0]?.day === today() ? '오늘 합주' : '다음 합주', up[0] ? `${nice(up[0].day)} ${span(up[0])}` : '아직 잡힌 합주가 없어요', go('band'), true),
-      !filled && item('내 시간', '다음 주에 되는 시간을 칠해 주세요', go('band', () => { S.week = plus(monday(today()), 7); S.mode = 'mine'; })),
-      ok && item('곡 투표', top ? `${top.title}, ${top.votes}표` : '아직 후보 곡이 없어요', go('songs')),
-      item(talk.unread ? `새 채팅, ${talk.peer ? talk.name : '전체 채팅'}` : '채팅', talk.body || '첫 인사를 건네 보세요', () => openPage({ type: 'chat', peer: talk.peer, name: talk.name, gen: talk.gen }), !!talk.unread),
-      item('위키', docs[0] ? `${docs[0].title}, ${ago(docs[0].at)} 고침` : '대문을 만들어 주세요', docs[0] ? () => openPage({ type: 'doc', title: docs[0].title }) : go('wiki')),
-      item('익명방', posts[0]?.body || '첫 글을 남겨 보세요', posts[0] ? () => openPage({ type: 'post', p: posts[0] }) : go('board'))] };
+      sec(`활동 기수 ${me.newest - 1}기, ${me.newest}기`, parts.map(k => [k, people.filter(p => partsOf(p).includes(k)).map(p => p.name).join(', ')]), '아직 활동 기수 멤버가 없어요.')].filter(Boolean),
+    body: [r ? one(['오늘 합주', '내일 합주'][left] || `${left}일 뒤 합주`, `${day(r.day).getMonth() + 1}월 ${day(r.day).getDate()}일`, `${WD[day(r.day).getDay()]}요일 ${span(r)}`, r.place, () => toTab('band'))
+      : ok ? one('다음 합주', '아직 없어요', '되는 시간을 칠해 주세요', '', () => toTab('band'))
+      : one(chatTitle(talk), talk.body || '첫 인사를 건네 보세요', '', '', () => openPage({ type: 'chat', peer: talk.peer, name: talk.name, gen: talk.gen }))] };
   };
   const TABS = [['home', '홈', homeView], ['band', '합주', bandView], ['songs', '곡', songsView], ['chat', '채팅', chatsView], ['wiki', '위키', wikiView], ['board', '익명방', boardView]];
   const tabs = () => TABS.filter(([k]) => sees() || !['band', 'songs'].includes(k));
+  const TITLES = { band: '합주', songs: '합주곡 투표', chat: '채팅', wiki: '비아위키', board: '익명방', post: '익명방', doc: '비아위키', edit: '문서 편집', history: '비아위키', write: '익명으로 쓰기', members: '멤버' };
   const PAGES = { post: pg => postPage(pg.p), doc: docPage, edit: editPage, history: historyPage, chat: chatPage, write: writePage, members: membersView };
-  // 오른쪽 아래 + 버튼: 화면마다 만드는 것이 다르고, 권한이 없으면 누가 할 수 있는지 알려 줍니다.
+  // 오른쪽 위 + 버튼: 화면마다 만드는 것이 다르고, 권한이 없으면 누가 할 수 있는지 알려 줍니다.
   const adder = () => {
+    if (tab === 'home') return null;
     const [label, ok, fn, why] = tab === 'band' ? ['합주 잡기', can('schedule'), () => rehearsalForm(null, today() > S.week ? today() : S.week), '합주는 대표와 권한을 받은 멤버가 잡아요']
       : tab === 'chat' ? ['새 채팅', true, () => act(null, pickPeer)]
       : tab === 'wiki' ? ['새 문서', true, () => newDoc()]
@@ -752,25 +769,46 @@
   };
   const demoBar = () => demo && h('div', { class: 'demo' }, h('label', { for: 'demo-user', style: 'color:inherit' }, '체험판'), h('select', { id: 'demo-user', onchange: async e => { await flush(); dirty.clear(); demo.user = e.target.value; S.sel = null; draft = ''; tab = 'home'; page = null; trail.length = 0; root.dataset.tab = ''; boot(); } }, demo.users.map(([k, l]) => h('option', { value: k, selected: k === demo.user }, `${l}로 보기`))));
   const refreshMe = async () => { me = await call('me'); };
+  // 위 막대, 본문, 아래 탭을 한 번에 바꿉니다. 한 겹 들어가거나 나올 때는 화면이 옆으로 밀립니다.
+  const paint = async (view, { title, action, body, bar, news, after }, kind, y, cls = '') => {
+    const home = view === 'home', name = page ? title || (page.type === 'chat' ? chatTitle(page) : TITLES[page.type]) : TITLES[tab];
+    const put = () => {
+      root.dataset.tab = view;
+      root.replaceChildren(...[demoBar(),
+        !home && h('header', { class: 'top' + (page ? ' sub' : '') }, page && h('button', { class: 'back', 'aria-label': '뒤로', onclick: closePage }, line(BACK)), h('h1', {}, name), h('div', { class: 'side' }, action || (!page && adder()))),
+        h('main', { class: (home ? 'home ' : '') + (page?.type === 'chat' ? 'chat ' : '') + cls }, ...body.flat().filter(Boolean)),
+        bar || (!page && h('nav', { 'aria-label': '메뉴' }, tabs().map(([k, l]) => h('button', { 'data-k': k, 'aria-current': k === tab ? 'page' : null, onclick: () => toTab(k) }, icon(k), h('span', {}, l), k === 'chat' && badge(me.unread)))))].filter(Boolean));
+      veil.home(home, me.pending, news);
+      scrollTo(0, y); after?.();
+    };
+    if (!kind || still() || document.hidden || !document.startViewTransition || innerWidth > 700) return put();
+    document.documentElement.dataset.go = kind;
+    const v = document.startViewTransition(put), off = () => { delete document.documentElement.dataset.go; };
+    v.ready.catch(() => { }); v.finished.then(off, off);
+    await v.updateCallbackDone;
+  };
+  const toTab = async k => {
+    if (tab === 'band' && !await flush()) return;
+    if (k === tab && scrollY > 0) return scrollTo({ top: 0, behavior: still() ? 'auto' : 'smooth' });   // 보던 탭을 다시 누르면 맨 위로
+    tab = k;
+    root.querySelectorAll('nav button').forEach(b => b.dataset.k === k ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current'));
+    await act(null, refreshMe); me?.status === 'approved' ? render() : boot();
+  };
+  const bones = () => [h('div', { class: 'bones', role: 'status', 'aria-label': '불러오는 중' }, [1, 2, 3, 4].map(() => h('i')))];
   const render = async () => {
-    const t = ++turn, y = scrollY, view = page ? `page-${page.type}${page.title ? ':' + page.title + (page.rev || '') : ''}` : tab, was = root.dataset.tab;
-    let out;
+    const t = ++turn, was = root.dataset.tab, kind = dir; dir = '';
     if (!tabs().some(x => x[0] === tab)) tab = 'home';
+    const view = page ? `page-${page.type}${page.title ? ':' + page.title + (page.rev || '') : ''}` : tab, same = was === view;
+    let out, early = false;
+    // 서버가 느리면 화면부터 넘기고 내용은 오는 대로 채웁니다.
+    const slow = !same && was && view !== 'home' && setTimeout(() => { if (t === turn && me) { early = true; paint(view, { body: bones() }, kind, 0); } }, 180);
     try { out = await (page ? PAGES[page.type](page) : TABS.find(x => x[0] === tab)[2]()); }
     catch (e) { out = [h('div', { class: 'empty' }, h('p', {}, e.message), h('button', { onclick: () => boot() }, '다시 시도'))]; }
+    clearTimeout(slow);
     if (t !== turn || !me) return;
-    const { body, bar, news, after } = Array.isArray(out) ? { body: out } : out;
-    const home = view === 'home', same = was === view;
     // 투표 뒤 순서가 바뀌면 곡이 제자리에서 새 자리로 미끄러집니다.
     const old = new Map(same ? [...root.querySelectorAll('.song')].map(e => [e.dataset.id, [e.getBoundingClientRect().top, e.querySelector('.bar i').style.width]]) : []);
-    root.dataset.tab = view;
-    const main = h('main', { class: (home ? 'home' : '') + (same || !was ? '' : page ? ' push' : ' enter') }, ...body.flat().filter(Boolean));
-    root.replaceChildren(...[demoBar(),
-      !home && h('header', { class: 'top' }, page ? h('button', { class: 'back', 'aria-label': '뒤로', onclick: closePage }, line(BACK)) : LOGO('#98152f')), main,
-      bar || (!page && h('nav', { 'aria-label': '메뉴' }, tabs().map(([k, l]) => h('button', { 'aria-current': k === tab ? 'page' : null, onclick: async () => { if (tab === 'band' && !await flush()) return; tab = k; await act(null, refreshMe); me?.status === 'approved' ? render() : boot(); } }, l, k === 'chat' && badge(me.unread))), adder()))].filter(Boolean));
-    veil.home(home, me.pending, news);
-    scrollTo(0, same ? y : 0);
-    after?.();
+    await paint(view, Array.isArray(out) ? { body: out } : out, early ? '' : kind, same ? scrollY : kind === 'pop' ? ys.get(view) || 0 : 0, same || !was || kind ? '' : 'enter');
     if (!still()) for (const e of root.querySelectorAll('.song')) {
       const o = old.get(e.dataset.id), i = e.querySelector('.bar i'); if (!o) continue;
       const d = o[0] - e.getBoundingClientRect().top;
@@ -778,6 +816,7 @@
       if (o[1] !== i.style.width) i.animate([{ width: o[1] }, { width: i.style.width }], { duration: 380, easing: 'cubic-bezier(.2,.8,.2,1)' });
     }
   };
+  addEventListener('scroll', () => root.classList.toggle('scrolled', scrollY > 6), { passive: true });
   // 채팅이 왔는지, 권한이나 기수가 바뀌었는지 가끔 확인합니다.
   setInterval(async () => {
     if (document.hidden || me?.status !== 'approved' || page) return;
@@ -786,8 +825,8 @@
       const now = await call('me'); if (t !== turn || page) return;
       if (now?.status !== 'approved') return boot(true);
       me = now;
-      const b = [...root.querySelectorAll('nav button')].find(x => x.textContent.startsWith('채팅')); b?.replaceChildren('채팅', badge(me.unread) || '');
-      if (old.active !== me.active || old.is_owner !== me.is_owner || old.title !== me.title || old.perms.join() !== me.perms.join()) { if (!document.querySelector('dialog')) render(); }
+      const b = root.querySelector('nav [data-k=chat]'); b?.querySelector('.badge')?.remove(); if (me.unread) b?.append(badge(me.unread));
+      if (old.active !== me.active || old.is_owner !== me.is_owner || old.title !== me.title || old.perms.join() !== me.perms.join()) { if (!document.querySelector('dialog[open]')) render(); }
     } catch { /* 다음 차례에 다시 */ }
   }, 20000);
   const boot = async quiet => { await load(quiet); veil.reveal(); };
@@ -815,7 +854,7 @@
   // 앱으로 돌아오면 최신 내용으로 바꿉니다. 글을 쓰거나 창이 열려 있으면 건드리지 않습니다.
   document.addEventListener('visibilitychange', async () => {
     if (document.hidden) { if (dirty.size) flush(); return; }
-    if (!me || veil.busy || document.querySelector('dialog') || document.activeElement?.matches('input,textarea')) return;
+    if (!me || veil.busy || document.querySelector('dialog[open]') || document.activeElement?.matches('input,textarea')) return;
     boot(true);
   });
   addEventListener('beforeunload', e => { if (dirty.size) { flush(); e.preventDefault(); } });
