@@ -7,7 +7,8 @@ window.viaDemo = function (ymd) {
   let turn = 3;
   const newest = () => { const d = new Date(); return d.getFullYear() - 2009 - (d.getMonth() + 1 < turn ? 1 : 0); };
   const N = newest();
-  const mk = (i, name, part, status, is_owner, perms, gen, message = '') => ({ id: i, name, part, status, is_owner, perms, gen, message });
+  const mk = (i, name, part, status, is_owner, perms, gen, message = '') => ({ id: i, name, part, status, is_owner, perms, title: '', gen, message });
+  const rank = m => ['', '부동장', '동장'].indexOf(m.title);
   const active = m => m?.status === 'approved' && m.gen >= newest() - 1 && m.gen <= newest();
   const members = [
     mk('u1', '김비아', '보컬', 'approved', true, [], N),
@@ -24,15 +25,12 @@ window.viaDemo = function (ymd) {
   const cells = new Map();
   const put = (m, d, h, ok) => { const k = m + d + h; ok === null ? cells.delete(k) : cells.set(k, { m, d, h, ok }); };
   ['u1', 'u2', 'u3', 'u4', 'u5'].forEach((m, i) => {
-    for (let w = 0; w < 14; w++) for (let h = 9; h < 24; h++) {
-      const wd = w % 7, busy = wd < 5 && h < 17 + i % 2, r = (wd * 7 + h * 3 + i * 5) % 11;
-      if (busy) { if (r < 8) put(m, day(w), h, false); }
-      else if (h > 21 && i > 2) put(m, day(w), h, false);
-      else if (r < 7 || (wd === 3 && h > 17 && h < 22)) put(m, day(w), h, true);
-      else if (r > 8) put(m, day(w), h, false);
+    for (let w = 0; w < 14; w++) for (let n = 0; n < (w % 7 > 4 ? 5 : 4); n++) {
+      const r = (w % 7 * 5 + n * 3 + i * 4) % 11;
+      if (r < 7 || (w % 7 === 3 && n > 1)) put(m, day(w), n, true); else if (r < 10) put(m, day(w), n, false);
     }
   });
-  let rehearsals = [{ id: id(), day: day(10), start_hour: 19, end_hour: 21, place: '학생회관 합주실', note: '앰프 케이블 챙기기' }];
+  let rehearsals = [{ id: id(), day: day(10), first_slot: 2, last_slot: 3, place: '학생회관 합주실', note: '앰프 케이블 챙기기' }];
   const song = (title, artist, votes, picked = false, note = '') => ({ id: id(), title, artist, link: '', note, picked, votes: new Set(votes) });
   let songs = [
     song('한 페이지가 될 수 있게', 'DAY6', ['u1', 'u2', 'u4', 'u5'], true),
@@ -47,7 +45,7 @@ window.viaDemo = function (ymd) {
     { r: [[], ['u1', 'u4'], [], ['u2'], []], ...say('u3', '합주실 앰프 하나 잡음 심한데 저만 그런가요', 1500), comments: [say('u1', '왼쪽 거 맞죠? 관리실에 말해 둘게요', 1430)] },
   ];
   const me = () => members.find(m => m.id === uid);
-  const has = p => { const m = me(); return m?.status === 'approved' && (m.is_owner || m.perms.includes(p) && (!['songs', 'schedule'].includes(p) || active(m))); };
+  const has = p => { const m = me(); return m?.status === 'approved' && (m.is_owner || (m.title || m.perms.includes(p)) && (!['songs', 'schedule'].includes(p) || active(m))); };
   const need = p => {
     if (me()?.status !== 'approved') fail('승인된 멤버만 쓸 수 있어요.');
     if (p === 'view' || p === 'active') { if (!active(me()) && !(p === 'view' && me().is_owner)) fail('활동 기수만 쓸 수 있어요.'); return; }
@@ -55,7 +53,7 @@ window.viaDemo = function (ymd) {
   };
   const who = i => members.find(m => m.id === i);
   const inWeek = (d, s) => { const e = new Date(s + 'T00:00'); e.setDate(e.getDate() + 7); return d >= s && d < ymd(e); };
-  const byTime = (a, b) => (a.day + String(a.start_hour).padStart(2)).localeCompare(b.day + String(b.start_hour).padStart(2));
+  const byTime = (a, b) => (a.day + String(a.first_slot).padStart(2)).localeCompare(b.day + String(b.first_slot).padStart(2));
   let chat = [], cid = 0; const seen = {};
   const room = (a, b) => b ? [a, b].sort().join(':') : 'all';
   const talk = (from, to, body, min) => chat.push({ id: ++cid, room: room(from, to), sender: from, body, at: ago(min) });
@@ -157,17 +155,18 @@ OC는 기록된 정보가 별로 없다. 많아야 인원 수와 이름 정도�
     me: () => me() && { ...me(), active: active(me()), newest: newest(), turn_month: turn, unread: me().status === 'approved' ? rooms().reduce((n, x) => n + unread(x), 0) : 0, pending: has('members') ? members.filter(m => m.status === 'pending').length : 0 },
     request_join: a => { if (!me()) members.push(mk(uid, a.p_name.trim(), a.p_part, 'pending', false, [], a.p_gen, a.p_message)); },
     update_profile: a => { need(); me().name = a.p_name.trim(); me().part = a.p_part; },
-    list_members: () => { need(); return members.filter(m => m.status === 'approved' || has('members')).map(m => ({ ...m, active: active(m) })).sort((a, b) => b.is_owner - a.is_owner); },
+    list_members: () => { need(); return members.filter(m => m.status === 'approved' || has('members')).map(m => ({ ...m, active: active(m) })).sort((a, b) => b.is_owner - a.is_owner || rank(b) - rank(a)); },
     review_member: a => { need('members'); who(a.p_id).status = a.p_ok ? 'approved' : 'rejected'; },
     set_gen: a => { need('members'); who(a.p_id).gen = a.p_gen; },
     set_turn_month: a => { need('owner'); turn = a.p_month; },
-    remove_member: a => { need('owner'); const m = who(a.p_id); m.status = 'rejected'; m.perms = []; songs.forEach(s => s.votes.delete(m.id)); for (const [k, c] of cells) if (c.m === m.id) cells.delete(k); },
+    remove_member: a => { need('owner'); const m = who(a.p_id); m.status = 'rejected'; m.perms = []; m.title = ''; songs.forEach(s => s.votes.delete(m.id)); for (const [k, c] of cells) if (c.m === m.id) cells.delete(k); },
+    set_title: a => { need('owner'); who(a.p_id).title = a.p_title; },
     set_perms: a => { need('owner'); who(a.p_id).perms = a.p_perms; },
     transfer_owner: a => { need('owner'); Object.assign(me(), { is_owner: false, perms: [...ALL] }); Object.assign(who(a.p_id), { is_owner: true, perms: [] }); },
     get_week: a => { need('view'); return { cells: [...cells.values()].filter(c => inWeek(c.d, a.p_start) && active(who(c.m))), rehearsals: rehearsals.filter(r => inWeek(r.day, a.p_start)).sort(byTime) }; },
     upcoming: a => { need('view'); return rehearsals.filter(r => r.day >= a.p_from).sort(byTime); },
     set_cells: a => { need('active'); a.p_cells.forEach(c => put(uid, c.d, c.h, c.ok)); },
-    save_rehearsal: a => { need('schedule'); const v = { day: a.p_day, start_hour: a.p_start, end_hour: a.p_end, place: a.p_place, note: a.p_note }; a.p_id ? Object.assign(rehearsals.find(r => r.id === a.p_id), v) : rehearsals.push({ id: id(), ...v }); },
+    save_rehearsal: a => { need('schedule'); const v = { day: a.p_day, first_slot: a.p_start, last_slot: a.p_end, place: a.p_place, note: a.p_note }; a.p_id ? Object.assign(rehearsals.find(r => r.id === a.p_id), v) : rehearsals.push({ id: id(), ...v }); },
     delete_rehearsal: a => { need('schedule'); rehearsals = rehearsals.filter(r => r.id !== a.p_id); },
     list_songs: () => { need('view'); return songs.map(s => ({ ...s, votes: [...s.votes].filter(v => active(who(v))).length, mine: s.votes.has(uid) })); },
     vote_song: a => { need('active'); const s = songs.find(x => x.id === a.p_id); a.p_on ? s.votes.add(uid) : s.votes.delete(uid); },

@@ -16,8 +16,15 @@
 <body>
 <div id="app"><noscript>비아 앱을 열려면 자바스크립트를 켜 주세요.</noscript></div>
 <div id="toast" role="status"></div>
+<script>
+// 올리다가 빠진 파일이 있으면 검은 화면 대신 알려 줍니다.
+addEventListener('error', e => {
+  const f = e.target.src;
+  if (f) document.getElementById('app').innerHTML = '<p style="color:#fff;padding:32px;font:17px/1.6 sans-serif">앱 파일이 빠졌어요: ' + f.split('/').pop() + '<br>GitHub 저장소에 이 파일이 올라갔는지 확인해 주세요.</p>';
+}, true);
+</script>
 <script src="config.js"></script>
-<script src="vendor/supabase.js"></script>
+<script src="supabase.js"></script>
 <script src="demo.js"></script>
 <script src="app.js"></script>
 </body>

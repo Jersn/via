@@ -26,7 +26,9 @@
     const m = Math.floor((Date.now() - new Date(t)) / 6e4);
     return m < 1 ? '방금' : m < 60 ? `${m}분 전` : m < 1440 ? `${Math.floor(m / 60)}시간 전` : m < 10080 ? `${Math.floor(m / 1440)}일 전` : nice(ymd(new Date(t)));
   };
-  const HOURS = Array.from({ length: 15 }, (_, i) => i + 9);
+  // 합주 타임. 서버에는 그날의 몇 번째 칸인지(0부터)로 저장합니다. 이름은 setup.sql 의 via.slot_name 과 같아야 합니다.
+  const SLOTS = [['저녁시간', '0타임', '1타임', '2타임'], ['1타임', '2타임', '저녁시간', '3타임', '4타임']];
+  const slots = d => SLOTS[+(day(d).getDay() % 6 === 0)];
   const PERMS = [
     ['songs', '곡 목록 관리', '후보 곡 추가, 수정, 삭제, 확정'],
     ['schedule', '합주 확정', '합주 날짜 잡기, 수정, 취소'],
@@ -61,7 +63,7 @@
 
   // ---------- 상태 ----------
   let me = null, tab = 'home', page = null, turn = 0;
-  const can = p => me && (me.is_owner || (me.perms.includes(p) && (me.active || !['songs', 'schedule'].includes(p))));
+  const can = p => me && (me.is_owner || ((me.title || me.perms.includes(p)) && (me.active || !['songs', 'schedule'].includes(p))));
   const sees = () => me && (me.active || me.is_owner);   // 합주와 곡은 활동 기수와 대표만 (서버에서도 막습니다)
   const S = { week: monday(today()), mode: 'mine', brush: true, sheetDay: null, sel: null };
 
@@ -205,7 +207,7 @@
     page = null; trail.length = 0; toastEl.textContent = ''; veil.home(false);
     root.replaceChildren(demoBar() || '', h('div', { class: 'gate' + (short ? ' short' : '') }, art, h('div', { class: 'in' }, ...kids)));
   };
-  const logout = async () => { if (sb) await sb.auth.signOut(); else demo.user = 'out'; me = null; boot(); };
+  const logout = async () => { if (sb) { await push.off().catch(() => { }); await sb.auth.signOut(); } else demo.user = 'out'; me = null; boot(); };
   const loginView = msg => gate(false,
     h('div', {}, h('h1', {}, '밴드 비아'), msg && h('p', {}, msg)),
     h('button', { class: 'kakao', onclick: e => act(e.currentTarget, async () => {
@@ -263,16 +265,22 @@
     return saving.then(ok => ok && dirty.size ? flush() : ok);
   };
   const mark = (k, v) => { dirty.set(k, v); if (saveNote) saveNote.textContent = '저장 중'; clearTimeout(saveT); saveT = setTimeout(flush, 600); };
-  const span = r => `${pad(r.start_hour)}:00~${pad(r.end_hour)}:00`;
-  const rehearsalForm = (r, d = today(), hr = 19) => formSheet(r ? '합주 수정' : '합주 잡기', [
-    field('날짜', 'day', r?.day || d, { type: 'date', required: true }),
-    h('div', { class: 'two' }, [['시작', 'start', r?.start_hour ?? hr, HOURS], ['끝', 'end', r?.end_hour ?? Math.min(hr + 2, 24), HOURS.map(x => x + 1)]].map(([l, n, v, opts]) =>
-      h('label', {}, l, h('select', { name: n }, opts.map(x => h('option', { value: String(x), selected: x === v }, `${pad(x)}:00`)))))),
-    field('장소', 'place', r?.place, { maxlength: '60' }), field('메모', 'note', r?.note, { maxlength: '200' }),
-  ], v => {
-    if (+v.end <= +v.start) throw new Error('끝나는 시간이 시작보다 늦어야 해요.');
-    return call('save_rehearsal', { p_id: r?.id || null, p_day: v.day, p_start: +v.start, p_end: +v.end, p_place: v.place, p_note: v.note });
-  });
+  const span = r => slots(r.day)[r.first_slot] + (r.last_slot > r.first_slot ? '~' + slots(r.day)[r.last_slot] : '');
+  const rehearsalForm = (r, d = today(), n = 0) => {
+    const from = h('select', { name: 'start' }), to = h('select', { name: 'end' });
+    const fill = (d, a, b) => [[from, a], [to, b]].forEach(([s, v]) => s.replaceChildren(...slots(d).map((l, i) => h('option', { value: String(i), selected: i === v }, l))));
+    fill(r?.day || d, r?.first_slot ?? n, r?.last_slot ?? n);
+    from.addEventListener('change', () => { if (+to.value < +from.value) to.value = from.value; });
+    return formSheet(r ? '합주 수정' : '합주 잡기', [
+      // 평일과 주말은 타임이 달라서, 날짜가 바뀌면 고르는 칸도 바뀝니다.
+      field('날짜', 'day', r?.day || d, { type: 'date', required: true, onchange: e => { if (e.target.value && slots(e.target.value).length !== from.length) fill(e.target.value, 0, 0); } }),
+      h('div', { class: 'two' }, h('label', {}, '시작 타임', from), h('label', {}, '마지막 타임', to)),
+      field('장소', 'place', r?.place, { maxlength: '60' }), field('메모', 'note', r?.note, { maxlength: '200' }),
+    ], v => {
+      if (+v.end < +v.start) throw new Error('마지막 타임이 시작보다 앞이에요.');
+      return call('save_rehearsal', { p_id: r?.id || null, p_day: v.day, p_start: +v.start, p_end: +v.end, p_place: v.place, p_note: v.note });
+    });
+  };
 
   const bandView = async () => {
     if (dirty.size) await flush();
@@ -285,23 +293,28 @@
     const cell = (d, hr) => by.get(key(d, hr)) || by.set(key(d, hr), new Map()).get(key(d, hr));
     wk.cells.forEach(c => cell(c.d, c.h).set(c.m, c.ok));
     dirty.forEach((v, k) => { const c = cell(k.slice(0, 10), k.slice(11)); v === null ? c.delete(me.id) : c.set(me.id, v); });
-    const booked = (d, hr) => wk.rehearsals.find(r => r.day === d && hr >= r.start_hour && hr < r.end_hour);
+    const booked = (d, n) => wk.rehearsals.find(r => r.day === d && n >= r.first_slot && n <= r.last_slot);
     const count = (d, hr) => people.filter(p => cell(d, hr).get(p.id) === true).length;
     const box = h('div', { style: 'display:grid;gap:14px' });
     const setMode = m => { S.mode = m; draw(); };
     const move = async n => { if (await flush()) { S.week = n === null ? monday(today()) : plus(S.week, n * 7); S.sel = S.sheetDay = null; render(); } };
 
-    const headers = click => days.map(d => h('button', { class: 'day' + (d === today() ? ' today' : ''), onclick: () => click(d), 'aria-label': nice(d) }, WD[day(d).getDay()], h('b', {}, String(day(d).getDate()))));
-    const hourLabel = hr => h('span', { class: 'hr' }, String(hr));
+    // 평일과 주말은 타임이 달라서 표를 둘로 나눕니다.
+    const parts = [days.slice(0, 5), days.slice(5)];
+    const grid = (ds, cls, click, make) => {
+      const g = h('div', { class: 'grid ' + cls, style: `grid-template-columns:62px repeat(${ds.length},minmax(0,1fr))` }, h('span'), headers(ds, click));
+      slots(ds[0]).forEach((l, n) => g.append(h('span', { class: 'hr' }, l), ...ds.map(d => make(d, n, l))));
+      return g;
+    };
+    const headers = (ds, click) => ds.map(d => h('button', { class: 'day' + (d === today() ? ' today' : ''), onclick: () => click(d), 'aria-label': nice(d) }, WD[day(d).getDay()], h('b', {}, String(day(d).getDate()))));
 
     const mine = () => {
-      const g = h('div', { class: 'grid paint' });
       const cells = new Map();
       const show = k => {
         const [d, hr] = k.split('|'), v = cell(d, hr).get(me.id), b = cells.get(k);
         b.className = 'cell' + (v === true ? ' c1' : v === false ? ' c0' : '') + (booked(d, +hr) ? ' set' : '');
         b.textContent = v === true ? '○' : v === false ? '×' : '';
-        b.setAttribute('aria-label', `${nice(d)} ${hr}시 ${v === true ? '가능' : v === false ? '불가' : '미입력'}${booked(d, +hr) ? ', 합주 있음' : ''}`);
+        b.setAttribute('aria-label', `${nice(d)} ${slots(d)[hr]} ${v === true ? '가능' : v === false ? '불가' : '미입력'}${booked(d, +hr) ? ', 합주 있음' : ''}`);
       };
       const put = (k, v) => {
         const [d, hr] = k.split('|'), c = cell(d, hr);
@@ -311,14 +324,8 @@
       };
       let val, on = false;
       const start = (k, viaKey) => { const cur = cell(...k.split('|')).get(me.id); val = cur === S.brush ? null : S.brush; put(k, val); on = !viaKey; };
-      g.append(h('span'), ...headers(d => { const full = HOURS.every(hr => cell(d, hr).get(me.id) === S.brush); HOURS.forEach(hr => put(key(d, hr), full ? null : S.brush)); }));
-      HOURS.forEach(hr => {
-        g.append(hourLabel(hr));
-        days.forEach(d => {
-          const k = key(d, hr), b = h('button', { type: 'button' });
-          b.dataset.k = k; cells.set(k, b); g.append(b); show(k);
-        });
-      });
+      const g = h('div', { class: 'grids' }, parts.map(ds => grid(ds, 'paint', d => { const full = slots(d).every((_, n) => cell(d, n).get(me.id) === S.brush); slots(d).forEach((_, n) => put(key(d, n), full ? null : S.brush)); },
+        (d, n) => { const k = key(d, n), b = h('button', { type: 'button' }); b.dataset.k = k; cells.set(k, b); show(k); return b; })));
       g.addEventListener('pointerdown', e => { const k = e.target.dataset?.k; if (k && e.button === 0) { start(k); e.target.releasePointerCapture?.(e.pointerId); } });
       g.addEventListener('pointermove', e => { if (!on) return; if (!e.buttons) { on = false; return; } const k = document.elementFromPoint(e.clientX, e.clientY)?.dataset?.k; if (k && cells.has(k)) put(k, val); });
       ['pointerup', 'pointercancel', 'pointerleave'].forEach(t => g.addEventListener(t, () => on = false));
@@ -339,34 +346,28 @@
       if (!S.sel) return h('p', { class: 'dim' }, '칸을 누르면 누가 되는지 보여요. 숫자는 되는 사람 수예요.');
       const [d, hr] = S.sel.split('|'), c = cell(d, hr), names = v => people.filter(p => c.get(p.id) === v).map(p => p.name).join(', ') || '없음';
       const r = booked(d, +hr);
-      return h('div', { class: 'panel' }, h('h3', {}, `${nice(d)} ${hr}시`), r && h('p', {}, `합주 ${span(r)} ${r.place}`),
+      return h('div', { class: 'panel' }, h('h3', {}, `${nice(d)} ${slots(d)[hr]}`), r && h('p', {}, `합주 ${span(r)} ${r.place}`),
         h('div', { class: 'names' }, [['가능', true], ['불가', false], ['미입력', undefined]].map(([l, v]) => [h('span', { class: 'dim' }, l), h('span', {}, names(v))])),
-        can('schedule') && !r && h('button', { class: 'main', onclick: () => rehearsalForm(null, d, +hr) }, '이 시간으로 합주 잡기'));
+        can('schedule') && !r && h('button', { class: 'main', onclick: () => rehearsalForm(null, d, +hr) }, '이 타임으로 합주 잡기'));
     };
     const all = () => {
-      const g = h('div', { class: 'grid' }, h('span'), headers(d => { S.sheetDay = d; setMode('sheet'); }));
-      HOURS.forEach(hr => {
-        g.append(hourLabel(hr));
-        days.forEach(d => {
-          const n = count(d, hr), k = key(d, hr);
-          g.append(h('button', { class: (booked(d, hr) ? 'set ' : '') + (S.sel === k ? 'sel' : ''), style: n ? `background:color-mix(in srgb,#a81a38 ${Math.round(18 + 82 * n / people.length)}%,#1b1616)` : null,
-            'aria-label': `${nice(d)} ${hr}시, ${people.length}명 중 ${n}명 가능`, onclick: () => { S.sel = k; draw(); } }, n ? String(n) : ''));
-        });
-      });
-      // 두 시간 내내 되는 사람이 가장 많은 때
-      const best = days.filter(d => d >= today()).flatMap(d => HOURS.slice(0, -1).map(hr => ({ d, hr, n: people.filter(p => cell(d, hr).get(p.id) && cell(d, hr + 1).get(p.id)).length })))
-        .filter(x => x.n > 1).sort((a, b) => b.n - a.n || a.d.localeCompare(b.d) || a.hr - b.hr).slice(0, 3);
-      return [best.length > 0 && h('div', {}, h('small', {}, '두 시간 내내 많이 되는 때'), h('div', { class: 'row wrap', style: 'margin-top:6px' }, best.map(b =>
-        h('button', { onclick: () => { S.sel = key(b.d, b.hr); draw(); } }, `${WD[day(b.d).getDay()]} ${b.hr}~${b.hr + 2}시, ${b.n}명`)))), g, detail()];
+      const g = h('div', { class: 'grids' }, parts.map(ds => grid(ds, '', d => { S.sheetDay = d; setMode('sheet'); }, (d, n, l) => {
+        const c = count(d, n), k = key(d, n);
+        return h('button', { class: (booked(d, n) ? 'set ' : '') + (S.sel === k ? 'sel' : ''), style: c ? `background:color-mix(in srgb,#a81a38 ${Math.round(18 + 82 * c / people.length)}%,#1b1616)` : null,
+          'aria-label': `${nice(d)} ${l}, ${people.length}명 중 ${c}명 가능`, onclick: () => { S.sel = k; draw(); } }, c ? String(c) : '');
+      })));
+      const best = days.filter(d => d >= today()).flatMap(d => slots(d).map((l, n) => ({ d, n, l, c: count(d, n) })))
+        .filter(x => x.c > 1).sort((a, b) => b.c - a.c || a.d.localeCompare(b.d) || a.n - b.n).slice(0, 3);
+      return [best.length > 0 && h('div', {}, h('small', {}, '많이 되는 타임'), h('div', { class: 'row wrap', style: 'margin-top:6px' }, best.map(b =>
+        h('button', { onclick: () => { S.sel = key(b.d, b.n); draw(); } }, `${WD[day(b.d).getDay()]} ${b.l}, ${b.c}명`)))), g, detail()];
     };
     const table = () => {
       const d = S.sheetDay && days.includes(S.sheetDay) ? S.sheetDay : days.includes(today()) ? today() : days[0];
-      return [h('div', { class: 'grid' }, h('span'), days.map(x => h('button', { class: 'day' + (x === today() ? ' today' : ''), 'aria-pressed': String(x === d), style: x === d ? 'background:#3a2d2d' : null, 'aria-label': nice(x), onclick: () => { S.sheetDay = x; draw(); } }, WD[day(x).getDay()], h('b', {}, String(day(x).getDate()))))),
+      return [h('div', { class: 'grid', style: 'grid-template-columns:repeat(7,minmax(0,1fr))' }, days.map(x => h('button', { class: 'day' + (x === today() ? ' today' : ''), 'aria-pressed': String(x === d), style: x === d ? 'background:#3a2d2d' : null, 'aria-label': nice(x), onclick: () => { S.sheetDay = x; draw(); } }, WD[day(x).getDay()], h('b', {}, String(day(x).getDate()))))),
         h('div', { class: 'scroll', tabindex: '0', role: 'region', 'aria-label': `${nice(d)} 시간표` }, h('table', {},
-          h('thead', {}, h('tr', {}, h('th', { scope: 'row' }, '멤버'), HOURS.map(hr => h('th', { scope: 'col' }, String(hr))))),
-          h('tbody', {}, people.map(p => h('tr', {}, h('th', { scope: 'row' }, p.name), HOURS.map(hr => { const v = cell(d, hr).get(p.id); return h('td', { class: v === true ? 'c1' : v === false ? 'c0' : '', 'aria-label': v === true ? '가능' : v === false ? '불가' : '미입력' }, v === true ? '○' : v === false ? '×' : ''); })))),
-          h('tfoot', {}, h('tr', {}, h('th', { scope: 'row' }, '가능'), HOURS.map(hr => h('th', {}, String(count(d, hr)))))))),
-        h('p', { class: 'dim' }, '옆으로 밀면 늦은 시간도 보여요.')];
+          h('thead', {}, h('tr', {}, h('th', { scope: 'row' }, '멤버'), slots(d).map(l => h('th', { scope: 'col' }, l)))),
+          h('tbody', {}, people.map(p => h('tr', {}, h('th', { scope: 'row' }, p.name), slots(d).map((_, n) => { const v = cell(d, n).get(p.id); return h('td', { class: v === true ? 'c1' : v === false ? 'c0' : '', 'aria-label': v === true ? '가능' : v === false ? '불가' : '미입력' }, v === true ? '○' : v === false ? '×' : ''); })))),
+          h('tfoot', {}, h('tr', {}, h('th', { scope: 'row' }, '가능'), slots(d).map((_, n) => h('th', {}, String(count(d, n))))))))];
     };
     const draw = () => {
       saveNote = null;
@@ -638,12 +639,60 @@
         i > 0 && may && h('button', { onclick: () => ask('이 판으로 되돌릴까요?', `지금 내용은 역사에 남고, r${v.rev} 내용이 새 판으로 저장돼요.`, '되돌리기', async () => { const o = (await call('wiki_read', { p_title: pg.title, p_rev: v.rev })).doc; await call('wiki_save', { p_title: pg.title, p_body: o.body, p_summary: `r${v.rev}로 되돌림`, p_base: doc.rev }); }) }, '되돌리기'))))];
   };
 
+  // ---------- 휴대폰 알림 ----------
+  const KINDS = [['dm', '1:1 채팅', '누가 보냈는지만 알려 주고 내용은 안 보여요'], ['all', '전체 채팅', '새 글이 올라오면'], ['band', '합주', '잡히거나 바뀌거나 취소되면'], ['join', '가입 신청', '승인할 수 있는 사람에게만']];
+  const push = {
+    ok: !demo && 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window,
+    // 아이폰은 홈 화면에 추가한 앱에서만 알림을 쓸 수 있습니다.
+    apple: !demo && /iPhone|iPad/.test(navigator.userAgent) && !navigator.standalone,
+    sub: async () => push.ok ? (await (await navigator.serviceWorker.getRegistration())?.pushManager.getSubscription()) || null : null,
+    save: (s, kinds) => { const j = s.toJSON(); return call('push_save', { p_endpoint: j.endpoint, p_p256dh: j.keys.p256dh, p_auth: j.keys.auth, p_kinds: kinds }); },
+    on: async () => {
+      if (await Notification.requestPermission() !== 'granted') throw new Error('알림이 막혀 있어요. 휴대폰이나 브라우저 설정에서 이 앱의 알림을 허용해 주세요.');
+      const { key } = await call('push_info', { p_endpoint: '' });
+      if (!key) throw new Error('알림 서버가 아직 준비되지 않았어요.');
+      await navigator.serviceWorker.register('sw.js'); const reg = await navigator.serviceWorker.ready;
+      const bytes = Uint8Array.from(atob(key.replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0));
+      await push.save(await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: bytes }), KINDS.map(k => k[0]));
+    },
+    off: async () => { const s = await push.sub(); if (s) { await call('push_off', { p_endpoint: s.endpoint }); await s.unsubscribe(); } },
+  };
+  const pushPanel = async () => {
+    if (demo) return null;
+    const box = (...kids) => h('section', { class: 'panel', id: 'push' }, h('h2', {}, '알림'), ...kids);
+    if (!push.ok) return box(h('p', { class: 'dim' }, push.apple ? '아이폰에서는 홈 화면에 추가한 앱에서만 알림을 받을 수 있어요. 사파리 아래쪽 공유 버튼에서 "홈 화면에 추가"를 누르고, 홈 화면의 비아를 열어 다시 와 주세요.' : '이 브라우저는 알림을 지원하지 않아요.'));
+    const s = await push.sub(), kinds = s && (await call('push_info', { p_endpoint: s.endpoint })).kinds;
+    if (!kinds) return box(h('p', { class: 'dim' }, `새 채팅${sees() ? '과 합주' : ''} 소식을 이 기기로 받아요. 익명방 글은 알리지 않아요.`),
+      h('button', { class: 'main', onclick: async e => { if (await act(e.currentTarget, push.on)) { toast('이 기기에서 알림을 켰어요.'); render(); } } }, '알림 켜기'));
+    const f = h('form', { onchange: () => act(null, () => push.save(s, new FormData(f).getAll('k'))) },
+      KINDS.filter(([k]) => k !== 'join' || can('members')).filter(([k]) => k !== 'band' || sees()).map(([k, l, t]) => h('label', { class: 'check' }, h('input', { type: 'checkbox', name: 'k', value: k, checked: kinds.includes(k) }), h('span', {}, l, h('small', {}, t)))),
+      KINDS.filter(([k]) => (k === 'join' && !can('members')) || (k === 'band' && !sees())).filter(([k]) => kinds.includes(k)).map(([k]) => h('input', { type: 'hidden', name: 'k', value: k })));
+    return box(f, h('button', { class: 'plain', onclick: async e => { if (await act(e.currentTarget, push.off)) { toast('이 기기에서 알림을 껐어요.'); render(); } } }, '이 기기에서 알림 끄기'));
+  };
+  // 알림을 눌러 들어왔을 때 그 화면으로
+  const goTo = g => {
+    if (!g || me?.status !== 'approved' || document.querySelector('dialog') || (g.tab === 'band' && !sees())) return;
+    if (g.tab) { page = null; trail.length = 0; tab = g.tab; render(); }
+    else if (g.type === 'members' || (g.type === 'chat' && !(page?.type === 'chat' && page.peer === g.peer))) openPage(g);
+  };
+  if (push.ok) navigator.serviceWorker.addEventListener('message', e => goTo(e.data?.go));
+
   // ---------- 멤버 ----------
   const permSheet = m => {
-    const f = h('form', { onsubmit: async e => { e.preventDefault(); if (await act(f.querySelector('.main'), () => call('set_perms', { p_id: m.id, p_perms: new FormData(f).getAll('p') }))) { d.close(); toast(`${m.name} 님의 권한을 바꿨어요.`); render(); } } },
-      h('div', {}, PERMS.map(([k, l, t]) => h('label', { class: 'check' }, h('input', { type: 'checkbox', name: 'p', value: k, checked: m.perms.includes(k) }), h('span', {}, l, h('small', {}, t))))),
-      h('div', { class: 'end' }, h('button', { type: 'button', class: 'plain', onclick: () => d.close() }, '취소'), h('button', { class: 'main' }, '권한 저장')));
-    const d = sheet(`${m.name} 님 권한`, f, h('div', { class: 'list' },
+    // 등급이 있으면 권한 네 가지를 모두 가지므로 따로 고르지 않습니다. 대표는 등급만 표시용으로 고릅니다.
+    const list = h('div', {}, PERMS.map(([k, l, t]) => h('label', { class: 'check' }, h('input', { type: 'checkbox', name: 'p', value: k, checked: m.perms.includes(k) }), h('span', {}, l, h('small', {}, t))))),
+      note = h('small', {}, m.is_owner ? '대표는 등급과 상관없이 모든 권한을 가져요.' : '곡 관리, 합주 확정, 가입 승인, 익명방과 위키 관리를 모두 할 수 있어요.'),
+      pick = h('select', { name: 'title', id: 'title', onchange: () => show() }, [['', '없음'], ['동장', '동장'], ['부동장', '부동장']].map(([v, l]) => h('option', { value: v, selected: v === m.title }, l))),
+      show = () => { list.hidden = m.is_owner || !!pick.value; note.hidden = !list.hidden; };
+    show();
+    const f = h('form', { onsubmit: async e => { e.preventDefault(); if (await act(f.querySelector('.main'), async () => {
+      if (!list.hidden) await call('set_perms', { p_id: m.id, p_perms: new FormData(f).getAll('p') });
+      if (pick.value !== m.title) await call('set_title', { p_id: m.id, p_title: pick.value });
+      if (m.id === me.id) await refreshMe();
+    })) { d.close(); toast(`${m.name} 님의 ${m.is_owner ? '등급' : '등급과 권한'}을 저장했어요.`); render(); } } },
+      h('label', {}, '등급', pick), note, list,
+      h('div', { class: 'end' }, h('button', { type: 'button', class: 'plain', onclick: () => d.close() }, '취소'), h('button', { class: 'main' }, '저장')));
+    const d = sheet(`${m.name} 님 ${m.is_owner ? '등급' : '등급과 권한'}`, f, !m.is_owner && h('div', { class: 'list' },
       h('div', { class: 'row' }, h('span', { class: 'grow' }, '대표 넘기기', h('small', { style: 'display:block' }, '이 멤버가 새 대표가 돼요.')), h('button', { onclick: () => { d.close(); ask('대표를 넘길까요?', `${m.name} 님이 대표가 되고, 나는 관리자 권한을 가진 멤버로 남아요. 되돌리려면 새 대표가 다시 넘겨줘야 해요.`, '대표 넘기기', async () => { await call('transfer_owner', { p_id: m.id }); await refreshMe(); }); } }, '넘기기')),
       h('div', { class: 'row' }, h('span', { class: 'grow' }, '멤버에서 내보내기', h('small', { style: 'display:block' }, '이 멤버의 투표와 시간표가 지워져요.')), h('button', { onclick: () => { d.close(); ask('내보낼까요?', `${m.name} 님은 앱을 쓸 수 없게 돼요. 거절한 신청 목록에서 다시 승인할 수 있어요.`, '내보내기', () => call('remove_member', { p_id: m.id })); } }, '내보내기'))));
   };
@@ -652,13 +701,14 @@
     const review = (m, ok) => e => act(e.target, async () => { await call('review_member', { p_id: m.id, p_ok: ok }); toast(ok ? `${m.name} 님을 승인했어요.` : '신청을 거절했어요.'); await refreshMe(); await render(); });
     const genForm = m => formSheet(`${m.name} 님 기수`, [genField(m.gen, maxGen())], v => call('set_gen', { p_id: m.id, p_gen: +v.gen }), async () => { await act(null, refreshMe); render(); });
     const genBtn = m => can('members') && (!m.is_owner || m.id === me.id) && h('button', { class: 'plain', onclick: () => genForm(m) }, '기수 수정');
-    const wait = pick('pending'), no = pick('rejected');
+    const wait = pick('pending'), no = pick('rejected'), alarm = await pushPanel().catch(() => null);
     return [wait.length > 0 && h('section', { class: 'panel' }, h('h2', {}, `가입 신청 ${wait.length}명`), h('div', { class: 'list' }, wait.map(m => h('div', { style: 'display:grid;gap:10px' }, h('div', {}, h('h3', {}, m.name), h('small', {}, [`${m.gen}기`, m.part].filter(Boolean).join(' / ')), m.message && h('p', {}, m.message)), h('div', { class: 'row' },  h('button', { class: 'main grow', onclick: review(m, true) }, '승인'), h('button', { onclick: review(m, false) }, '거절'), genBtn(m)))))),
+      alarm,
       h('div', {}, h('h1', {}, `멤버 ${pick('approved').length}명`), h('small', {}, `지금 활동 기수는 ${me.newest - 1}기와 ${me.newest}기예요. 합주와 곡 투표는 활동 기수만 볼 수 있어요.`),
         me.is_owner && h('label', { style: 'margin-top:12px' }, '기수가 바뀌는 날', h('select', { id: 'turn-month', onchange: e => act(e.target, async () => { await call('set_turn_month', { p_month: +e.target.value }); await refreshMe(); await render(); toast('기수가 바뀌는 날을 바꿨어요.'); }) }, Array.from({ length: 12 }, (_, i) => h('option', { value: String(i + 1), selected: me.turn_month === i + 1 }, `해마다 ${i + 1}월 1일`))))),
-      h('div', { class: 'list' }, pick('approved').map(m => h('div', { class: 'row member' }, h('div', { class: 'grow' }, h('h3', {}, m.name, m.id === me.id && h('small', {}, ' 나')), h('small', {}, [`${m.gen}기${m.active ? ' 활동' : ''}`, m.part, m.is_owner ? '대표' : PERMS.filter(([k]) => m.perms.includes(k)).map(x => x[1]).join(', ')].filter(Boolean).join(' / '))),
+      h('div', { class: 'list' }, pick('approved').map(m => h('div', { class: 'row member' }, h('div', { class: 'grow' }, h('h3', {}, m.name, m.title && h('span', { class: 'tag', style: 'margin:0 0 0 8px' }, m.title), m.id === me.id && h('small', {}, ' 나')), h('small', {}, [`${m.gen}기${m.active ? ' 활동' : ''}`, m.part, m.is_owner ? '대표' : m.title ? '관리 권한 전체' : PERMS.filter(([k]) => m.perms.includes(k)).map(x => x[1]).join(', ')].filter(Boolean).join(' / '))),
         genBtn(m), m.id !== me.id && h('button', { onclick: () => openPage({ type: 'chat', peer: m.id, name: m.name, gen: m.gen }) }, '채팅'),
-        me.is_owner && !m.is_owner && h('button', { onclick: () => permSheet(m) }, '권한'),
+        me.is_owner && h('button', { onclick: () => permSheet(m) }, '등급'),
         m.id === me.id && h('button', { onclick: () => formSheet('내 정보', [field('이름', 'name', m.name, { required: true, maxlength: '20', pattern: '.*\\S.*' }), partField(m.part)], (v, f) => call('update_profile', { p_name: v.name, p_part: partOf(f) }), async () => { await act(null, refreshMe); render(); }) }, '수정')))),
       no.length > 0 && h('details', {}, h('summary', { class: 'dim' }, `거절하거나 내보낸 계정 ${no.length}`), h('div', { class: 'list' }, no.map(m => h('div', { class: 'row' }, h('span', { class: 'grow' }, `${m.name}, ${m.gen}기`), h('button', { onclick: review(m, true) }, '승인'))))),
       h('div', { class: 'foot' }, h('button', { onclick: logout }, '로그아웃'))];
@@ -680,7 +730,8 @@
     return { news: [ok && sec('다가오는 합주', up.map(r => [`${nice(r.day)} ${span(r)}`, r.place]), '아직 잡힌 합주가 없어요.'),
       ok && sec('확정한 곡', picked.map(s => [s.title, s.artist]), '아직 확정한 곡이 없어요.'),
       sec(`활동 기수 ${me.newest - 1}기, ${me.newest}기`, parts.map(k => [k, people.filter(p => partsOf(p).includes(k))  .map(p => p.name).join(', ')]), '아직 활동 기수 멤버가 없어요.')].filter(Boolean),
-    body: [me.pending > 0 && item('가입 신청', `${me.pending}명이 승인을 기다려요`, () => openPage({ type: 'members' }), true),
+    body: [push.ok && Notification.permission === 'default' && item('알림', '새 채팅과 소식을 휴대폰으로 받아 보세요', () => openPage({ type: 'members' })),
+      me.pending > 0 && item('가입 신청', `${me.pending}명이 승인을 기다려요`, () => openPage({ type: 'members' }), true),
       ok && item(up[0]?.day === today() ? '오늘 합주' : '다음 합주', up[0] ? `${nice(up[0].day)} ${span(up[0])}` : '아직 잡힌 합주가 없어요', go('band'), true),
       !filled && item('내 시간', '다음 주에 되는 시간을 칠해 주세요', go('band', () => { S.week = plus(monday(today()), 7); S.mode = 'mine'; })),
       ok && item('곡 투표', top ? `${top.title}, ${top.votes}표` : '아직 후보 곡이 없어요', go('songs')),
@@ -736,7 +787,7 @@
       if (now?.status !== 'approved') return boot(true);
       me = now;
       const b = [...root.querySelectorAll('nav button')].find(x => x.textContent.startsWith('채팅')); b?.replaceChildren('채팅', badge(me.unread) || '');
-      if (old.active !== me.active || old.is_owner !== me.is_owner || old.perms.join() !== me.perms.join()) { if (!document.querySelector('dialog')) render(); }
+      if (old.active !== me.active || old.is_owner !== me.is_owner || old.title !== me.title || old.perms.join() !== me.perms.join()) { if (!document.querySelector('dialog')) render(); }
     } catch { /* 다음 차례에 다시 */ }
   }, 20000);
   const boot = async quiet => { await load(quiet); veil.reveal(); };
@@ -754,6 +805,8 @@
       if (!me) return joinView(nick);
       if (me.status !== 'approved') return waitView();
       await render();
+      const go = location.hash.match(/^#go=(.+)/);
+      if (go) { history.replaceState(null, '', location.pathname); try { goTo(JSON.parse(decodeURIComponent(go[1]))); } catch { /* 잘못된 주소 */ } }
     } catch (e) {
       if (quiet === true) { waitT = setTimeout(() => boot(true), 15000); return; }
       gate(true, h('h1', {}, '연결하지 못했어요'), h('p', {}, e.message), h('button', { class: 'main', onclick: () => boot() }, '다시 시도'));

@@ -123,9 +123,10 @@ button:active{filter:brightness(1.25)}
 .brush{gap:0}.brush button{flex:1;padding:0 8px;border:2px solid transparent}
 .brush [aria-pressed=true]{border-color:#fff}
 .b1{background:var(--red)}.b0,.c0{background:repeating-linear-gradient(135deg,#443737 0 4px,#221a1a 4px 9px)}
+.grids{display:grid;gap:22px}
 .grid{display:grid;grid-template-columns:30px repeat(7,minmax(0,1fr));gap:3px;user-select:none;-webkit-user-select:none}
-.grid .hr{font-size:13px;color:var(--dim);line-height:1;text-align:right;padding:2px 5px 0 0;font-variant-numeric:tabular-nums}
-.grid button{min-height:32px;padding:0;border-radius:0;background:var(--panel);font-size:14px}
+.grid .hr{font-size:13px;color:var(--dim);line-height:1;align-self:center;font-variant-numeric:tabular-nums}
+.grid button{min-height:46px;padding:0;border-radius:0;background:var(--panel);font-size:14px}
 .grid .day{min-height:48px;line-height:1.2;font-weight:600;background:none;color:var(--dim);font-size:13px}
 .grid .day b{display:block;font-size:16px;color:var(--ink)}
 .grid .day.today b{color:#ff7078}
