@@ -294,8 +294,8 @@ dialog .list{background:var(--up)}dialog .list>*+*::before{border-color:#3d3131}
 .item small{font-size:14px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;line-height:1.45}
 .item.hot small{color:var(--ink)}.item strong small{display:inline;font-weight:400}
 .item .tag{margin:0 0 0 8px;vertical-align:1px}
-.go,.ic{flex:none;color:#7d6e6c}.go svg,.ic svg{display:block;stroke:currentColor;stroke-linecap:round;stroke-linejoin:round}
-.go svg{width:18px;height:18px;stroke-width:2}.member .go svg{width:22px;height:22px}
+.chev,.ic{flex:none;color:#7d6e6c}.chev svg,.ic svg{display:block;stroke:currentColor;stroke-linecap:round;stroke-linejoin:round}
+.chev svg{width:18px;height:18px;stroke-width:2}.member .chev svg{width:22px;height:22px}
 .ic{width:40px;height:40px;border-radius:12px;background:#3a141d;color:#ff9aa6;display:grid;place-items:center}
 .ic svg{width:22px;height:22px;stroke-width:1.8}
 .av{flex:none;width:42px;height:42px;border-radius:50%;background:#3a2d2d;color:#f6efed;display:grid;place-items:center;font-weight:700;font-size:16px}
@@ -368,7 +368,7 @@ dialog .list button:not(.item){background:#453636}
 main.home{min-height:100dvh;padding-top:var(--hero);padding-bottom:calc(58px + env(safe-area-inset-bottom));align-content:center}
 .one{all:unset;box-sizing:border-box;width:100%;display:grid;justify-items:center;text-align:center;gap:6px;padding:40px 0 48px;cursor:pointer;-webkit-tap-highlight-color:transparent;transition:opacity .15s}
 .one:active{opacity:.6}.one:focus-visible{outline:2px solid var(--pink);outline-offset:-4px;border-radius:var(--r)}
-.one strong{font-size:clamp(46px,15vw,64px);line-height:1.15;font-weight:800;letter-spacing:-.04em}
-.one strong.long{font-size:28px;line-height:1.4;letter-spacing:-.02em;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
+.one .tall{display:block;height:min(168px,24dvh);max-width:calc(100% - 24px);margin:14px 0 16px}
+.one strong{font-weight:800;font-size:28px;line-height:1.4;letter-spacing:-.02em;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
 .one span{font-size:19px;font-weight:600}
 .one small{font-size:15px}
