@@ -207,7 +207,7 @@
   };
   const logout = async () => { if (sb) await sb.auth.signOut(); else demo.user = 'out'; me = null; boot(); };
   const loginView = msg => gate(false,
-    h('div', {}, h('h1', {}, '밴드 비아'), h('p', {}, msg || '합주 시간을 맞추고, 다음 곡을 고르는 곳')),
+    h('div', {}, h('h1', {}, '밴드 비아'), msg && h('p', {}, msg)),
     h('button', { class: 'kakao', onclick: e => act(e.currentTarget, async () => {
       if (demo) { demo.user = 'u7'; return boot(); }
       const { error } = await sb.auth.signInWithOAuth({ provider: cfg.provider || 'custom:kakao', options: { redirectTo: location.origin + location.pathname } });
